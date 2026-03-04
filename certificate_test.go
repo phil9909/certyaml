@@ -15,9 +15,12 @@
 package certyaml
 
 import (
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -85,6 +88,22 @@ func TestRsaKeySize(t *testing.T) {
 	got, err = input.PublicKey()
 	assert.Nil(t, err)
 	assert.Equal(t, 4096, got.(*rsa.PublicKey).Size()*8)
+}
+
+func TestRsaSign(t *testing.T) {
+	input := Certificate{Subject: "CN=Joe", KeyType: KeyTypeRSA, KeySize: 4096}
+	priv, err := input.PrivateKey()
+	assert.Nil(t, err)
+	pub, err := input.PublicKey()
+	assert.Nil(t, err)
+
+	message := "Hello World"
+	hashed := sha256.Sum256([]byte(message))
+	signature, err := rsa.SignPKCS1v15(rand.Reader, priv.(*rsa.PrivateKey), crypto.SHA256, hashed[:])
+	assert.Nil(t, err)
+
+	err = rsa.VerifyPKCS1v15(pub.(*rsa.PublicKey), crypto.SHA256, hashed[:], signature)
+	assert.Nil(t, err)
 }
 
 func TestExpires(t *testing.T) {

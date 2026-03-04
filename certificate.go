@@ -25,9 +25,11 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"math/big"
+	mathrand "math/rand"
 	"net"
 	"net/url"
 	"os"
@@ -340,7 +342,7 @@ func (c *Certificate) Generate() error {
 		}
 		key, err = ecdsa.GenerateKey(curve, rand.Reader)
 	case KeyTypeRSA:
-		key, err = rsa.GenerateKey(rand.Reader, c.KeySize)
+		key, err = c.generateRSA()
 	case KeyTypeEd25519:
 		if c.KeySize != 256 {
 			return fmt.Errorf("invalid Ed25519 key size: %d (valid: 256)", c.KeySize)
@@ -445,6 +447,36 @@ func (c *Certificate) Generate() error {
 	}
 
 	return nil
+}
+
+var precomuptedLock sync.Mutex
+var precomputedInitialized bool
+var precomputedIndex int
+
+func (c *Certificate) generateRSA() (*rsa.PrivateKey, error) {
+	if c.KeySize == 4096 {
+		precomuptedLock.Lock()
+		if !precomputedInitialized {
+			mathrand.Shuffle(len(precomputed), func(i, j int) {
+				precomputed[i], precomputed[j] = precomputed[j], precomputed[i]
+			})
+			precomputedInitialized = true
+		}
+
+		index := precomputedIndex
+		precomputedIndex = min(precomputedIndex+1, len(precomputed))
+		precomuptedLock.Unlock()
+
+		if precomputedIndex < len(precomputed) {
+			var rsaKey rsa.PrivateKey
+			err := json.Unmarshal([]byte(precomputed[index]), &rsaKey)
+			if err != nil {
+				return nil, fmt.Errorf("could not unmarshal precomputed key: %w", err)
+			}
+			return &rsaKey, nil
+		}
+	}
+	return rsa.GenerateKey(rand.Reader, c.KeySize)
 }
 
 func encodeToPEMBlocks(blockType string, blocks [][]byte) ([]byte, error) {
